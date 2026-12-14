@@ -6,6 +6,8 @@
 //   dep_config/categories  { liste: [{n, c, s}] }
 //   dep_config/etat        { debutSynchro, derniereSynchro, consentements, dernierImportCsv, ... }
 //   dep_previsions/{id}    { libelle, du, au, montant, n, c, s }
+//   dep_config/annexe_*    { json, maj }  ← reprise de l'ancien dashboard : amazon, courses, invest, simulation
+//   dep_config/amazon_labels { labels: { <n° de commande>: { cat } } }
 // Les règles de sécurité réservent tout cela au propriétaire ; la synchro nocturne écrit
 // avec un compte de service (hors de ce code public).
 import { firebaseConfig } from './firebase-config.js';
@@ -19,6 +21,24 @@ export const moisDe = (date) => date.slice(0, 7);
 
 export function demarrer(cb) {
   return modeDemo ? storeDemo(cb) : storeFirebase(cb);
+}
+
+// Annexes du dashboard : JSON stocké en texte (Firestore refuse les tableaux imbriqués)
+const NOMS_ANNEXES = ['amazon', 'courses', 'invest', 'simulation'];
+const cacheAnnexes = {};
+function lireAnnexes(config) {
+  const out = {};
+  for (const nom of NOMS_ANNEXES) {
+    const d = config['annexe_' + nom];
+    if (!d?.json) continue;
+    const cle = d.maj + ':' + d.json.length;
+    if (cacheAnnexes[nom]?.cle !== cle) {
+      try { cacheAnnexes[nom] = { cle, v: JSON.parse(d.json) }; } catch { continue; }
+    }
+    out[nom] = cacheAnnexes[nom].v;
+  }
+  out.amazonLabels = config.amazon_labels?.labels || {};
+  return out;
 }
 
 const groupeParMois = (liste) => {
@@ -71,6 +91,7 @@ async function storeFirebase(cb) {
         categories: etat.config.categories?.liste || [],
         etat: etat.config.etat || {},
         previsions: etat.previsions,
+        annexes: lireAnnexes(etat.config),
         enAttente: etat.enAttente,
       });
     };
@@ -133,6 +154,7 @@ async function storeFirebase(cb) {
     ajouterCategorie: (cat, toutes) => fs.setDoc(refConfig('categories'), { liste: [...toutes, cat] }, { merge: true }),
     ajouterPrevision: (p) => fs.addDoc(fs.collection(db, 'dep_previsions'), p),
     supprimerPrevision: (id) => fs.deleteDoc(fs.doc(db, 'dep_previsions', id)),
+    etiqueterCommande: (n, cat) => fs.setDoc(refConfig('amazon_labels'), { labels: { [n]: { cat } } }, { merge: true }),
     async importerHistorique(h, progression) {
       await fs.setDoc(refConfig('regles'), { liste: h.regles, maj: new Date().toISOString() });
       await fs.setDoc(refConfig('categories'), { liste: h.categories });
@@ -157,6 +179,7 @@ function storeDemo(cb) {
     async ajouterCategorie(cat) { d.categories.push(cat); emettre(); },
     async ajouterPrevision(p) { d.previsions.push({ ...p, id: 'p' + Date.now() }); emettre(); },
     async supprimerPrevision(id) { d.previsions = d.previsions.filter((p) => p.id !== id); emettre(); },
+    async etiqueterCommande(n, cat) { d.annexes.amazonLabels[n] = { cat }; emettre(); },
     async importerHistorique(h, progression) {
       d.regles = h.regles; d.categories = h.categories; Object.assign(d.etat, { debutSynchro: h.debutSynchro });
       await this.creer(h.operations); progression?.(1, 1);

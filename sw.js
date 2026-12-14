@@ -1,7 +1,7 @@
 // Service worker : ouvre l'appli même sans réseau. Les données sont gérées hors-ligne par Firebase.
-const VERSION = 'depenses-v1';
+const VERSION = 'depenses-v2';
 const COQUILLE = [
-  './', 'index.html', 'style.css', 'app.js', 'donnees.js', 'regles.js', 'csv-tr.js', 'demo.js',
+  './', 'index.html', 'style.css', 'app.js', 'donnees.js', 'regles.js', 'csv-tr.js', 'demo.js', 'dashboard.js',
   'firebase-config.js', 'manifest.webmanifest', 'icones/icone.svg', 'icones/icone-192.png',
 ];
 

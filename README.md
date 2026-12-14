@@ -16,7 +16,13 @@ Lien : https://maxmaxconstant-sudo.github.io/Depenses/ — réservée au propri�
   Profil → Relevés de compte → Export des transactions → enregistrer le CSV, puis l'importer ici.
   L'appli retrouve chaque paiement (même montant, même date à 2 jours près) et ajoute
   le nom du commerçant. Rappel automatique si le dernier import date de plus de 7 jours.
-- **Bilan** : total du mois, comparaison avec les 6 mois précédents, 12 derniers mois, détail par catégorie.
+- **Dashboard** (reprend tout l'ancien tableau de bord des finances) :
+  - *Mois* : total du mois, comparaison avec les 6 mois précédents, 12 derniers mois, détail par catégorie ;
+  - *Ensemble* : revenus, charges, autres dépenses (tuiles cliquables → détail, colonnes par mois, opérations),
+    investissements (→ placements : portefeuille, plus-values, revenus, patrimoine), courbes, année par année, simulation ;
+  - *Catégories* : où part l'argent, sous-catégories, commerçants, recherche (y compris articles Amazon) ;
+  - *Achats* : commandes Amazon (étiquettes modifiables) et tickets de courses (recherche d'un produit).
+  Ces compléments viennent de `dep_config/annexe_*` (voir `depenses-synchro/outils/exporter_annexes.py`).
 
 ## Données (Firestore, propriétaire uniquement)
 | Emplacement | Contenu |

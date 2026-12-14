@@ -1,6 +1,7 @@
 import { demarrer, modeDemo, moisDe } from './donnees.js';
 import { preparer, suggerer, texteLabel, cleLabel } from './regles.js';
 import { lireCSV, lignesUtiles, rapprocher, BANQUE_TR } from './csv-tr.js';
+import { rendreDashboard, commandesAmazon, amazonParOperation } from './dashboard.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -15,7 +16,8 @@ const NOMS_BANQUES = { 'Trade Republic': 'Trade Republic', BoursoBank: 'BoursoBa
 
 const etat = {
   ops: [], regles: [], categories: [], previsions: [], config: {},
-  vue: 'trier', recherche: '', limite: 150, mois: null, catOuverte: null, ctx: null, charge: false,
+  vue: 'trier', recherche: '', limite: 150, ctx: null, charge: false,
+  annexes: {}, amazon: [], amzParOp: new Map(),
 };
 let store = null;
 
@@ -38,6 +40,9 @@ store = await demarrer({
     etat.ops = d.ops; etat.regles = d.regles; etat.categories = d.categories;
     etat.previsions = d.previsions; etat.config = d.etat || {}; etat.enAttente = d.enAttente;
     etat.ctx = preparer(etat.ops, etat.regles, etat.previsions);
+    etat.annexes = d.annexes || {};
+    etat.amazon = commandesAmazon(etat.ops, etat.annexes);
+    etat.amzParOp = amazonParOperation(etat.amazon);
     etat.charge = true;
     rendre();
   },
@@ -54,7 +59,7 @@ function rendre() {
   const aTrier = etat.ops.filter((o) => o.etat === 'a_faire');
   const c = $('#compteur-trier');
   c.hidden = !aTrier.length; c.textContent = aTrier.length;
-  $('#titre-vue').textContent = { trier: 'À trier', operations: 'Opérations', bilan: 'Bilan' }[etat.vue];
+  $('#titre-vue').textContent = { trier: 'À trier', operations: 'Opérations', bilan: 'Dashboard' }[etat.vue];
   rendreEtatSynchro();
   rendreBandeaux(aTrier);
   $('#bandeaux').hidden = etat.vue !== 'trier';
@@ -62,7 +67,11 @@ function rendre() {
   document.querySelectorAll('.onglets button').forEach((b) => b.classList.toggle('actif', b.dataset.vue === etat.vue));
   if (etat.vue === 'trier') rendreTrier(aTrier);
   if (etat.vue === 'operations') rendreOperations();
-  if (etat.vue === 'bilan') rendreBilan();
+  if (etat.vue === 'bilan') rendreDashboard({
+    racine: $('#vue-bilan'), ops: etat.ops, annexes: etat.annexes, amazon: etat.amazon, aujourdhui,
+    ligneOp, brancherLignes, texteAmazon: (id) => etat.amzParOp.get(id)?.articles || '',
+    etiqueterCommande: (n, cat) => store.etiqueterCommande(n, cat).catch((e) => toast('Étiquette non enregistrée : ' + (e.message || e))),
+  });
 }
 
 function rendreEtatSynchro() {
@@ -158,11 +167,13 @@ function rendreTrier(aTrier) {
 function ligneOp(o) {
   const cat = o.etat === 'a_faire' ? 'À trier' : o.n === 'À déterminer' || !o.n ? 'À vérifier' : texteLabel(o);
   const d = new Date(o.date + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+  const amz = etat.amzParOp.get(o.id);
   return `<button type="button" class="ligne-op" data-ligne="${esc(o.id)}">
     <span class="l-nom">${esc(nomOp(o) || 'Paiement ' + o.banque)}</span>
     <span class="l-montant${o.montant > 0 ? ' positif' : ''}">${esc(euros(o.montant, true))}</span>
     <span class="l-cat${o.etat !== 'ok' ? ' a-faire' : ''}">${esc(cat)}</span>
-    <span class="l-date">${esc(d)}</span></button>`;
+    <span class="l-date">${esc(d)}</span>${amz ? `
+    <span class="l-amz">${amz.cat ? `<b>${esc(amz.cat)}</b> · ` : ''}${esc(amz.articles)}</span>` : ''}</button>`;
 }
 
 function brancherLignes(racine) {
@@ -180,7 +191,7 @@ function rendreOperations() {
   let ops = etat.ops;
   if (mots.length) {
     ops = ops.filter((o) => {
-      const t = sansAccents([o.libelle, o.brut, o.commercant, o.c, o.s, o.n, o.note, o.banque,
+      const t = sansAccents([o.libelle, o.brut, o.commercant, o.c, o.s, o.n, o.note, o.banque, etat.amzParOp.get(o.id)?.articles,
         Math.abs(o.montant).toFixed(2).replace('.', ',')].join(' '));
       return mots.every((m) => t.includes(m));
     });
@@ -210,116 +221,6 @@ function rendreOperations() {
 
 const nomMois = (m) => new Date(m + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
 
-/* ---------- Bilan ---------- */
-const HORS = ['Revenu', 'Épargne & Investissement', 'Transfert personne', 'Virement interne'];
-
-function totauxParMois() {
-  const t = new Map();
-  for (const o of etat.ops) {
-    if (o.n !== 'Dépense') continue;
-    const m = moisDe(o.date);
-    t.set(m, (t.get(m) || 0) - o.montant);
-  }
-  return t;
-}
-
-function decalerMois(m, n) {
-  const [a, mo] = m.split('-').map(Number);
-  const d = new Date(a, mo - 1 + n, 15);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-}
-
-function rendreBilan() {
-  const courant = moisDe(aujourdhui());
-  const m = etat.mois || courant;
-  const totaux = totauxParMois();
-  const premier = [...totaux.keys()].sort()[0] || courant;
-  const opsMois = etat.ops.filter((o) => moisDe(o.date) === m);
-  const total = totaux.get(m) || 0;
-  const precedents = [1, 2, 3, 4, 5, 6].map((i) => decalerMois(m, -i)).filter((x) => totaux.has(x));
-  const moyenne = precedents.length ? precedents.reduce((s, x) => s + totaux.get(x), 0) / precedents.length : 0;
-  const aTrier = opsMois.filter((o) => o.etat === 'a_faire');
-
-  let comparaison = '';
-  if (moyenne > 0) {
-    const ecart = total - moyenne;
-    const pct = Math.round((Math.abs(ecart) / moyenne) * 100);
-    comparaison = m === courant
-      ? `Moyenne des 6 derniers mois : ${euros(moyenne)}`
-      : `<span class="${ecart > 0 ? 'ecart-haut' : 'ecart-bas'}">${ecart > 0 ? '+' : '−'}${pct} %</span> par rapport à la moyenne des 6 mois précédents (${euros(moyenne)})`;
-  }
-
-  // Catégories de dépenses
-  const parCat = new Map();
-  for (const o of opsMois) {
-    if (o.n !== 'Dépense') continue;
-    if (!parCat.has(o.c)) parCat.set(o.c, { total: 0, sous: new Map() });
-    const c = parCat.get(o.c);
-    c.total -= o.montant;
-    c.sous.set(o.s || '—', (c.sous.get(o.s || '—') || 0) - o.montant);
-  }
-  const cats = [...parCat.entries()].sort((a, b) => b[1].total - a[1].total);
-  const max = Math.max(1, ...cats.map(([, v]) => v.total));
-
-  const hors = HORS.map((n) => [n, opsMois.filter((o) => o.n === n).reduce((s, o) => s + o.montant, 0)]).filter(([, v]) => v);
-
-  $('#vue-bilan').innerHTML = `
-    <div class="mois-nav">
-      <button type="button" class="btn-icone" id="mois-prec" aria-label="Mois précédent" ${m <= premier ? 'disabled' : ''}>‹</button>
-      <h2>${esc(nomMois(m))}</h2>
-      <button type="button" class="btn-icone" id="mois-suiv" aria-label="Mois suivant" ${m >= courant ? 'disabled' : ''}>›</button>
-    </div>
-    <div class="total-mois">
-      <div class="grand">${esc(euros(total))}</div>
-      <p>dépensés${m === courant ? ' depuis le 1er' : ''}${aTrier.length ? ` · ${aTrier.length} opération${aTrier.length > 1 ? 's' : ''} encore à trier` : ''}</p>
-      ${comparaison ? `<p>${comparaison}</p>` : ''}
-    </div>
-    <div class="bloc"><h3>Dépenses des 12 derniers mois</h3>${graphique12Mois(totaux, m)}<div class="infobulle" id="infobulle"></div></div>
-    <div class="bloc"><h3>Par catégorie</h3>
-      ${cats.length ? `<div class="cat-barres">${cats.map(([c, v]) => `
-        <button type="button" class="cat-ligne" data-cat="${esc(c)}" aria-expanded="${etat.catOuverte === c}">
-          <div class="cl-haut"><span>${esc(c)}</span><span>${esc(euros(v.total))}</span></div>
-          <div class="cl-piste"><div class="cl-barre" style="width:${Math.max(0, (v.total / max) * 100).toFixed(1)}%"></div></div>
-        </button>
-        ${etat.catOuverte === c ? `<div class="cat-detail">${[...v.sous.entries()].sort((a, b) => b[1] - a[1])
-          .map(([s, t]) => `<div><span>${esc(s)}</span><span>${esc(euros(t))}</span></div>`).join('')}</div>` : ''}`).join('')}</div>`
-      : '<p class="hors">Aucune dépense labellisée ce mois-ci.</p>'}
-    </div>
-    ${hors.length ? `<div class="bloc"><h3>Hors dépenses</h3><div class="hors">${hors.map(([n, v]) =>
-      `<div><span>${esc(n)}</span><span>${esc(euros(v, true))}</span></div>`).join('')}</div></div>` : ''}`;
-
-  $('#mois-prec').onclick = () => { etat.mois = decalerMois(m, -1); etat.catOuverte = null; rendreBilan(); };
-  $('#mois-suiv').onclick = () => { etat.mois = decalerMois(m, 1); etat.catOuverte = null; rendreBilan(); };
-  document.querySelectorAll('.cat-ligne').forEach((el) => {
-    el.onclick = () => { etat.catOuverte = etat.catOuverte === el.dataset.cat ? null : el.dataset.cat; rendreBilan(); };
-  });
-  const bulle = $('#infobulle');
-  document.querySelectorAll('.graph-mois .cible').forEach((el) => {
-    const montrer = () => { bulle.textContent = `${nomMois(el.dataset.mois)} : ${euros(+el.dataset.total)}`; };
-    el.addEventListener('mouseenter', montrer);
-    el.addEventListener('click', () => { etat.mois = el.dataset.mois; etat.catOuverte = null; rendreBilan(); });
-  });
-}
-
-function graphique12Mois(totaux, choisi) {
-  const courant = moisDe(aujourdhui());
-  const fin = choisi >= decalerMois(courant, -11) ? courant : decalerMois(choisi, 6);
-  const mois = Array.from({ length: 12 }, (_, i) => decalerMois(fin, i - 11));
-  const W = 340, H = 150, bas = 124, haut = 18, pas = W / 12, larg = pas - 8;
-  const max = Math.max(1, ...mois.map((m) => totaux.get(m) || 0));
-  const barres = mois.map((m, i) => {
-    const v = totaux.get(m) || 0;
-    const h = v > 0 ? Math.max(3, (v / max) * (bas - haut)) : 0;
-    const x = i * pas + 4, y = bas - h, r = Math.min(4, h / 2);
-    const forme = h ? `<path class="barre${m === choisi ? ' choisie' : ''}" d="M${x},${bas} V${y + r} Q${x},${y} ${x + r},${y} H${x + larg - r} Q${x + larg},${y} ${x + larg},${y + r} V${bas} Z"/>` : '';
-    const initiale = new Date(m + '-15T12:00:00').toLocaleDateString('fr-FR', { month: 'narrow' });
-    const etiquette = m === choisi && v ? `<text x="${x + larg / 2}" y="${y - 5}" text-anchor="middle" font-weight="700">${Math.round(v).toLocaleString('fr-FR')}</text>` : '';
-    return `${forme}${etiquette}<text x="${x + larg / 2}" y="${bas + 16}" text-anchor="middle">${initiale}</text>
-      <rect class="cible" x="${i * pas}" y="0" width="${pas}" height="${H}" data-mois="${m}" data-total="${v.toFixed(2)}"><title>${nomMois(m)} : ${euros(v)}</title></rect>`;
-  }).join('');
-  return `<svg class="graph-mois" viewBox="0 0 ${W} ${H}" role="img" aria-label="Dépenses mensuelles sur 12 mois">
-    <line class="axe" x1="0" x2="${W}" y1="${bas}" y2="${bas}"/>${barres}</svg>`;
-}
 
 /* ===================== Actions ===================== */
 async function labelliser(o, l, note, carte) {
