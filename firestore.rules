@@ -1,0 +1,49 @@
+rules_version = '2';
+
+// Règles de sécurité Firestore du projet Jarvis (applis Courses + Dépenses).
+// ⚠️ Ce fichier est public sur GitHub : on n'y met PAS la vraie adresse.
+// Les vraies règles (avec l'adresse du propriétaire) se collent dans la console Firebase.
+//
+// Dépenses : tout est réservé au propriétaire. La synchro nocturne écrit avec un
+// compte de service, qui n'est pas soumis à ces règles.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function connecte() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function email() {
+      return request.auth.token.email;
+    }
+    function proprio() {
+      return connecte() && email() in ['ADRESSE_DU_PROPRIETAIRE@gmail.com'];
+    }
+    function liste(id) {
+      return get(/databases/$(database)/documents/listes/$(id)).data;
+    }
+
+    // ----- Courses -----
+    match /listes/{id} {
+      allow read: if proprio() || (connecte() && email() in resource.data.partage);
+      allow write: if proprio();
+    }
+    match /articles/{id} {
+      allow read, delete: if proprio()
+        || (connecte() && email() in resource.data.partage);
+      allow create: if proprio()
+        || (connecte()
+            && email() in liste(request.resource.data.listeId).partage
+            && request.resource.data.partage == liste(request.resource.data.listeId).partage);
+      allow update: if proprio()
+        || (connecte()
+            && email() in resource.data.partage
+            && request.resource.data.listeId == resource.data.listeId
+            && request.resource.data.partage == resource.data.partage);
+    }
+
+    // ----- Dépenses (propriétaire uniquement) -----
+    match /dep_mois/{mois} { allow read, write: if proprio(); }
+    match /dep_config/{nom} { allow read, write: if proprio(); }
+    match /dep_previsions/{id} { allow read, write: if proprio(); }
+  }
+}

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Dépenses</title>
+  <meta name="theme-color" content="#EDEFE9">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Dépenses">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icones/icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icones/icone-180.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+  <!-- Écran de connexion -->
+  <section id="ecran-connexion" class="ecran-connexion" hidden>
+    <h1>Dépenses</h1>
+    <p>Tes comptes, labellisés au jour le jour.</p>
+    <button id="btn-connexion" class="btn btn-plein" type="button">Se connecter avec Google</button>
+    <p id="msg-connexion" class="msg-connexion"></p>
+  </section>
+
+  <!-- Appli -->
+  <div id="appli" class="appli" hidden>
+    <header class="entete">
+      <h1 id="titre-vue">À trier</h1>
+      <span id="etat-synchro" class="etat-synchro"></span>
+      <button id="btn-menu" class="btn-icone" type="button" aria-label="Menu">⋯</button>
+    </header>
+
+    <div id="bandeaux" class="bandeaux"></div>
+
+    <main>
+      <section id="vue-trier" class="vue"></section>
+      <section id="vue-operations" class="vue" hidden>
+        <div class="recherche">
+          <input id="champ-recherche" type="search" placeholder="Chercher : commerçant, catégorie, montant…" autocomplete="off">
+        </div>
+        <div id="liste-operations"></div>
+      </section>
+      <section id="vue-bilan" class="vue" hidden></section>
+    </main>
+
+    <nav class="onglets" aria-label="Vues">
+      <button type="button" data-vue="trier" class="actif">
+        <span class="onglet-nom">À trier</span><span id="compteur-trier" class="compteur" hidden></span>
+      </button>
+      <button type="button" data-vue="operations"><span class="onglet-nom">Opérations</span></button>
+      <button type="button" data-vue="bilan"><span class="onglet-nom">Bilan</span></button>
+    </nav>
+  </div>
+
+  <!-- Choix de la catégorie -->
+  <dialog id="dlg-categorie" class="feuille">
+    <div class="feuille-tete">
+      <div>
+        <p id="cat-montant" class="feuille-montant"></p>
+        <p id="cat-libelle" class="feuille-sous"></p>
+      </div>
+      <button type="button" class="btn-icone" data-fermer aria-label="Fermer">✕</button>
+    </div>
+    <input id="cat-recherche" class="champ" type="search" placeholder="Chercher une catégorie" autocomplete="off">
+    <div id="cat-liste" class="cat-liste"></div>
+    <label class="note">
+      <span>Note (facultatif)</span>
+      <input id="cat-note" class="champ" type="text" placeholder="ex. péage aller-retour chez les parents" autocomplete="off">
+    </label>
+    <button id="cat-nouvelle" type="button" class="btn btn-lien">+ Nouvelle catégorie</button>
+  </dialog>
+
+  <!-- Nouvelle catégorie -->
+  <dialog id="dlg-nouvelle-cat" class="feuille">
+    <form id="form-nouvelle-cat">
+      <div class="feuille-tete"><h2>Nouvelle catégorie</h2>
+        <button type="button" class="btn-icone" data-fermer aria-label="Fermer">✕</button></div>
+      <label class="champ-bloc"><span>Type</span>
+        <select id="nc-nature" class="champ"></select></label>
+      <label class="champ-bloc"><span>Catégorie</span>
+        <input id="nc-cat" class="champ" list="nc-cats" required autocomplete="off"></label>
+      <datalist id="nc-cats"></datalist>
+      <label class="champ-bloc"><span>Sous-catégorie</span>
+        <input id="nc-sous" class="champ" required autocomplete="off"></label>
+      <button type="submit" class="btn btn-plein">Créer et utiliser</button>
+    </form>
+  </dialog>
+
+  <!-- Menu -->
+  <dialog id="dlg-menu" class="feuille">
+    <div class="feuille-tete"><h2>Menu</h2>
+      <button type="button" class="btn-icone" data-fermer aria-label="Fermer">✕</button></div>
+    <div class="menu-actions">
+      <button type="button" data-action="csv">Importer le relevé Trade Republic</button>
+      <button type="button" data-action="prevoir">Prévoir une dépense</button>
+      <button type="button" data-action="historique">Importer l'historique</button>
+      <button type="button" data-action="deconnexion">Se déconnecter</button>
+    </div>
+    <p id="menu-infos" class="menu-infos"></p>
+  </dialog>
+
+  <!-- Prévisions -->
+  <dialog id="dlg-prevoir" class="feuille">
+    <form id="form-prevoir">
+      <div class="feuille-tete"><h2>Prévoir une dépense</h2>
+        <button type="button" class="btn-icone" data-fermer aria-label="Fermer">✕</button></div>
+      <p class="aide">L'appli proposera ce label aux paiements de la période (et du montant, si tu l'indiques).</p>
+      <label class="champ-bloc"><span>Quoi</span>
+        <input id="pv-libelle" class="champ" required placeholder="ex. Péage, week-end chez les parents" autocomplete="off"></label>
+      <div class="deux-champs">
+        <label class="champ-bloc"><span>Du</span><input id="pv-du" class="champ" type="date" required></label>
+        <label class="champ-bloc"><span>Au</span><input id="pv-au" class="champ" type="date" required></label>
+      </div>
+      <label class="champ-bloc"><span>Montant (facultatif)</span>
+        <input id="pv-montant" class="champ" type="text" inputmode="decimal" placeholder="ex. 8,20" autocomplete="off"></label>
+      <button id="pv-cat" type="button" class="btn btn-choix">Choisir la catégorie</button>
+      <button type="submit" class="btn btn-plein">Enregistrer</button>
+      <div id="pv-liste" class="pv-liste"></div>
+    </form>
+  </dialog>
+
+  <input id="fichier-csv" type="file" accept=".csv,text/csv,text/comma-separated-values" hidden>
+  <input id="fichier-historique" type="file" accept=".json,application/json" hidden>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="app.js?v=1"></script>
+</body>
+</html>
