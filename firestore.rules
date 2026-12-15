@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Règles de sécurité Firestore du projet Jarvis (applis Courses, Dépenses et CAP Élec).
+// Règles de sécurité Firestore du projet Jarvis (applis Courses, Dépenses, CAP Élec et Sky Max).
 // ⚠️ Ce fichier est public sur GitHub : on n'y met PAS la vraie adresse.
 // Les vraies règles (avec l'adresse du propriétaire) se collent dans la console Firebase.
 //
@@ -48,5 +48,8 @@ service cloud.firestore {
 
     // ----- CAP Élec (propriétaire uniquement) -----
     match /cap/{doc} { allow read, write: if proprio(); }
+
+    // ----- Sky Max (propriétaire uniquement) -----
+    match /skymax/{chemin=**} { allow read, write: if proprio(); }
   }
 }
